@@ -192,6 +192,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .kpi b{display:block;font-family:var(--fc);font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;letter-spacing:-.01em}
 .kpi span{color:var(--mut);font-size:11.5px;line-height:1.3;display:block}
 .kpi.alert b{color:var(--red)}
+.kpi.alert:nth-child(2) b{color:var(--orange)}
 .krow{display:grid;grid-template-columns:132px 1fr 62px;gap:10px;align-items:center;width:100%;text-align:left;padding:7px 8px;margin:0 -8px;border-radius:var(--r2);width:calc(100% + 16px)}
 .krow:hover{background:var(--panel)}
 .krow[aria-pressed="true"]{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line2)}
@@ -367,12 +368,12 @@ const RES={
   op:{label:'OP',unit:'Eingriffe je Tag',short:'Eingriffe/Tag',stock:false,data:'c'},
   burn:{label:'Schwerbrand',unit:'Schwerbrandbetten',short:'Betten',stock:true,data:'b'}};
 const KIND={
-  it:{label:'IT-Ausfall',c:'var(--amber)',d:'Aufnahme stark eingeschränkt, Bestand bleibt',ic:'<rect x="2.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 15.5h6M5.5 6.5l5 3M10.5 6.5l-5 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'},
+  it:{label:'IT-Ausfall',c:'var(--amber)',d:'Haus abgemeldet, nur halbe Kapazität nutzbar',ic:'<rect x="2.5" y="3.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 15.5h6M5.5 6.5l5 3M10.5 6.5l-5 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'},
   power:{label:'Strom, Wasser',c:'var(--grey)',d:'Haus muss geräumt werden',ic:'<path d="M10 1.5L4 10h4l-1 6.5L13 8H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>'},
   phys:{label:'Physischer Ausfall',c:'var(--red)',d:'Haus sofort außer Betrieb',ic:'<path d="M9 2l1.6 4.2L15 5l-2.6 3.6L16 12l-4.6-.4L10 16l-1.8-4.2L3.5 13l2.7-3.8L2 6.5l4.6.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>'},
   surge:{label:'Zustrom',c:'var(--blue)',d:'Zusätzliche Patienten',ic:'<circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 1v3M9 14v3M1 9h3M14 9h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'}};
 const FAIL={
-  it:{intake:.3,opf:.3,sev:1,best:{icu:[.08,0,12],bed:[.03,0,24],burn:[.10,0,12]}},
+  it:{intake:.2,opf:.2,capf:.5,sev:1,best:{icu:[.25,0,24],bed:[.10,0,24],burn:[.5,0,24]}},
   power:{intake:0,opf:0,sev:2,best:{icu:[1,3,18],bed:[.45,6,30],burn:[1,3,18]}},
   phys:{intake:0,opf:0,sev:3,best:{icu:[1,0,9],bed:[.7,0,18],burn:[1,0,9]}}};
 const TURN={icu:.22,bed:.16,burn:.06};
@@ -400,6 +401,7 @@ let SIM=null,BASE=null,EFF={},evId=1;
 
 /* ---------- simulation ---------- */
 const ramp=(t,a,b)=>t<=a?0:t>=b?1:(t-a)/(b-a);
+const intakeOf=(f,t)=>f==='it'?(t<=24?0:FAIL.it.intake):0;
 const overlap=(t0,t1,a,b)=>Math.max(0,Math.min(t1,b)-Math.max(t0,a));
 const sortCache=new Map();
 function sorted(x,y){
@@ -431,7 +433,7 @@ function simRes(R,fail,surges,M){
     const t=HRS(i);
     const capE=new Float32Array(N),occA=new Float32Array(N),avail=new Float32Array(N);
     if(!stock) assigned.fill(0);
-    let red=0;
+    let red=0,lost=0;
     if(M.elektiv) red+=R==='icu'?.10*ramp(t,6,24):R==='bed'?.14*ramp(t,6,48):R==='op'?(t>=6?.45:0):0;
     if(M.entlass) red+=R==='bed'?.07*ramp(t,3,24):R==='icu'?.03*ramp(t,3,24):0;
     for(let j=0;j<N;j++){
@@ -442,9 +444,9 @@ function simRes(R,fail,surges,M){
       c*=1+add; let oc=o.occ[R]*(1-red);
       if(f){
         const F=FAIL[f];
-        if(stock){ const b=F.best[R]; if(f==='it') oc*=1-b[0]*ramp(t,b[1],b[2]); else oc=o.occ[R]*(1-ramp(t,b[1],b[2])); }
+        if(f==='it'){ lost+=c*(1-(stock?F.capf:F.opf)); c*=stock?F.capf:F.opf; } else { lost+=c; c=0; }
+        if(stock){ const b=F.best[R]; if(f==='it') oc=Math.max(Math.min(oc,c*.92),oc*(1-b[0]*ramp(t,b[1],b[2])-TURN[R]*Math.min(t,24)/24-TURN[R]*(1-F.intake)*Math.max(0,t-24)/24)); else oc=o.occ[R]*(1-ramp(t,b[1],b[2])); }
         else oc*=F.opf;
-        if(f!=='it') c=0;
       }
       capE[j]=c; occA[j]=oc;
       avail[j]=f?0:Math.max(0,c*lim-oc-assigned[j]);
@@ -454,7 +456,7 @@ function simRes(R,fail,surges,M){
     if(stock) for(const b of backlog.values()) push(b.key,b.x,b.y,b.k,b.amt);
     if(i>0){
       for(let j=0;j<N;j++){ const f=fail[j]; if(!f) continue; const o=NODES[j]; if(o.cap[R]<=0) continue; const F=FAIL[f]; let amt=0;
-        if(stock){ amt+=o.occ[R]*TURN[R]*(1-F.intake)*3/24; const b=F.best[R]; const mv=o.occ[R]*b[0]*overlap(t-3,t,b[1],b[2])/(b[2]-b[1]); amt+=mv; bestCum+=mv; }
+        if(stock){ amt+=o.occ[R]*TURN[R]*(1-intakeOf(f,t))*3/24; const b=F.best[R]; const mv=o.occ[R]*b[0]*overlap(t-3,t,b[1],b[2])/(b[2]-b[1]); amt+=mv; bestCum+=mv; }
         else amt=o.occ[R]*(1-F.opf);
         push('n'+j,o.x,o.y,o.k,amt); }
       for(const s of surges){ let amt;
@@ -481,14 +483,14 @@ function simRes(R,fail,surges,M){
     }
     const capK=[0,0,0,0,0],loadK=[0,0,0,0,0],freeK=[0,0,0,0,0],addK=[0,0,0,0,0];
     for(let j=0;j<N;j++){ if(capE[j]<=0) continue; const k=NODES[j].k; capK[k]+=capE[j]; loadK[k]+=occA[j]+assigned[j]; freeK[k]+=avail[j]; addK[k]+=assigned[j]; }
-    steps.push({capE,occA,asg:Float32Array.from(assigned),gap,gapK,capK,loadK,freeK,addK,moved:stock?moved:assigned.reduce((a,b)=>a+b,0),dist:moved>0?distSum/moved:0,best:bestCum});
+    steps.push({capE,occA,asg:Float32Array.from(assigned),gap,gapK,capK,loadK,freeK,addK,moved:stock?moved:assigned.reduce((a,b)=>a+b,0),dist:moved>0?distSum/moved:0,best:bestCum,lost});
   }
   let first=null,peak={v:0,i:0,k:0},closed=null,maxU={v:0,i:0,k:0};
   steps.forEach((s,i)=>{ if(s.gap>.5){ if(first===null) first=i; if(s.gap>peak.v){ let kk=0; s.gapK.forEach((g,k)=>{if(g>s.gapK[kk])kk=k;}); peak={v:s.gap,i,k:kk}; } }
     s.capK.forEach((c,k)=>{ const u=c>0?s.loadK[k]/c:0; if(u>maxU.v) maxU={v:u,i,k}; }); });
   if(first!==null){ for(let i=STEPS-1;i>=0;i--){ if(steps[i].gap>.5){ closed=i<STEPS-1?i+1:null; break; } } }
   let minFree=1e9; steps.forEach((s,i)=>{ if(i){ const f=s.freeK.reduce((a,b)=>a+b,0); if(f<minFree) minFree=f; } });
-  return {steps,flows,first,peak,closed,maxU,minFree,gapEnd:steps[STEPS-1].gap};
+  return {steps,flows,first,peak,closed,maxU,minFree,lostMax:Math.max(...steps.map(s=>s.lost)),gapEnd:steps[STEPS-1].gap};
 }
 function recompute(){
   SIM=simulate(S.events,S.M);
@@ -614,7 +616,7 @@ function tipNode(o){
   const c=st.capE[j],load=st.occA[j]+st.asg[j];
   h+=`<table><tr><td>${RES[R].stock?'Belegt':'Ausgelastet'}</td><td>${fmt(load)} von ${fmt(c)}</td></tr><tr><td>Auslastung</td><td>${fmt(load/c*100)} %</td></tr>`;
   if(st.asg[j]>=.5) h+=`<tr><td>Zusätzlich aufgenommen</td><td>+${fmt(st.asg[j])}</td></tr>`;
-  if(f==='it') h+=`<tr><td>Status</td><td>IT-Ausfall</td></tr>`;
+  if(f==='it') h+=`<tr><td>Status</td><td>IT-Ausfall, ${RES[R].stock?'halbe Kapazität':'nur Notfälle'}</td></tr>`;
   return h+'</table>';
 }
 stage.addEventListener('click',e=>{
@@ -642,7 +644,7 @@ const hub=n=>D.hubs.find(h=>h[0]===n);
 const SCN=[
   ['hybrid','Hybridlage Ost','Zustrom am Hub Ost, dazu IT-Ausfall an zwei Berliner Häusern',()=>{ const h=hub('Hub Ost'); addSurge(h[1],h[2],'stream',300,'Zustrom Hub Ost'); const a=byName('Charité'),b=byName('Unfallkrankenhaus Berlin'); addFail('it',[a.i],a.x,a.y,0); addFail('it',[b.i],b.x,b.y,0); }],
   ['blackout','Stromausfall Großraum Berlin','Alle Häuser im Umkreis von 60 km müssen räumen',()=>{ const a=byName('Charité'); const ns=NODES.filter(q=>Math.hypot(q.x-a.x,q.y-a.y)<=60*D.kmpx).map(q=>q.i); addFail('power',ns,a.x,a.y,60); }],
-  ['cyber','Cyberangriff auf einen Klinikverbund','Sechs Häuser im Rhein-Main-Gebiet ohne IT',()=>{ ['Uniklinikum Frankfurt','BG Unfallklinik Frankfurt','Klinikum Offenbach','Klinikum Darmstadt','Unimedizin Mainz','Uniklinikum Gießen'].forEach(n=>{ const o=byName(n); addFail('it',[o.i],o.x,o.y,0); }); }],
+  ['cyber','Cyberangriff auf einen Klinikverbund','Sechs Häuser im Rhein-Main-Gebiet ohne IT, abgemeldet',()=>{ ['Uniklinikum Frankfurt','BG Unfallklinik Frankfurt','Klinikum Offenbach','Klinikum Darmstadt','Unimedizin Mainz','Uniklinikum Gießen'].forEach(n=>{ const o=byName(n); addFail('it',[o.i],o.x,o.y,0); }); }],
   ['hubs','Zustrom über vier Hubs','1.000 Patienten je Tag, verteilt auf Nord, Ost, West und Süd',()=>{ D.hubs.forEach(h=>addSurge(h[1],h[2],'stream',250,'Zustrom '+h[0])); }],
   ['explosion','Explosion im Raum Rhein-Neckar','280 Verletzte auf einmal, viele Schwerbrandverletzte',()=>{ const o=byName('Ludwigshafen'); addSurge(o.x+6,o.y+4,'burst',280,'Explosion'); }]];
 function loadScn(id){ S.events=[]; S.sel=null; for(const l of LEVERS) S.M[l[0]]=false; const s=SCN.find(q=>q[0]===id); s[3](); S.scn=id; S.t=8; S.tool=null; update(true); }
@@ -699,10 +701,9 @@ function renderLevers(){
   document.querySelectorAll('.lever').forEach(b=>{ const k=b.dataset.l,on=S.M[k]; b.setAttribute('aria-pressed',on);
     const alt=EFF[k].res[R]; const w=on?cur:alt, wo=on?alt:cur; const e=b.querySelector('.eff'); let txt='',good=false;
     if(!S.events.length){ txt=e.dataset.d; }
-    else if(wo.peak.v>.5||w.peak.v>.5){ const dv=wo.peak.v-w.peak.v;
+    else if(wo.peak.v>.5||w.peak.v>.5){ const aW=w.steps.reduce((q,x)=>q+x.gap,0),aO=wo.steps.reduce((q,x)=>q+x.gap,0);
       if(wo.first!==null&&w.first===null){ txt='schließt die Lücke'; good=true; }
-      else if(dv>=.5){ txt='−'+fmt(dv)+' Lücke'; good=true; }
-      else if(w.first!==null&&wo.first!==null&&w.first>wo.first){ txt='+'+(HRS(w.first)-HRS(wo.first))+' h Zeit'; good=true; }
+      else if(aO>0&&aW<aO*.98){ txt='−'+fmt((1-aW/aO)*100)+' % Lücke'; good=true; }
       else txt='ohne Wirkung'; }
     else { const df=w.minFree-wo.minFree; if(df>=1){ txt='+'+fmt(df)+' Luft'; good=true; } else txt='ohne Wirkung'; }
     e.textContent=txt; e.className='eff'+(good?' good':''); });
@@ -725,6 +726,7 @@ function renderVerdict(){
     if(anyM&&base.peak.v>res.peak.v+.5) ps.push(`Ohne Maßnahmen wären es ${fmt(base.peak.v)}.`);
     else if(!anyM) ps.push('Unten Maßnahmen zuschalten und sehen, was jede bringt.');
   }
+  if(SIM.nFail&&res.lostMax>.5) ps.unshift(`<b>${fmt(SIM.nFail)} ${SIM.nFail===1?'Haus':'Häuser'}</b> betroffen, <b>${fmt(res.lostMax)} ${u.unit}</b> ${u.stock?'nicht nutzbar':'fallen weg'}.`);
   if(S.events.length){ const others=RKEYS.filter(r=>r!==R&&SIM.res[r].first!==null&&(res.first===null||SIM.res[r].first<res.first)).sort((a,b)=>SIM.res[a].first-SIM.res[b].first);
     if(others.length){ const r=others[0]; ps.push(`Früher reißt <button class="link" data-go="${r}">${RES[r].label}</button>: Lücke ab Stunde ${HRS(SIM.res[r].first)}.`); } }
   v.className='verdict '+cls; v.innerHTML=`<span class="state"><i></i>${state}</span><h1>${h}</h1>`+ps.map(p=>`<p>${p}</p>`).join('');
@@ -737,8 +739,9 @@ function renderKpis(){
     [u.stock?fmt(st.best):'–',u.stock?'aus dem Bestand zu verlegen':'kein Bestand bei OP'],
     [fmt(st.moved),u.stock?'bisher umgesteuert':'Eingriffe je Tag verlagert'],
     [fmt(sc.gap),u.stock?'warten ohne Platz':'je Tag nicht leistbar',sc.gap>.5],
-    [fmt(sc.free),'frei bis zur Grenze'+(S.focusK!==null?', '+KN[S.focusK]:'')],
-    [st.moved>.5?fmt(st.dist)+' km':'–','mittlere Strecke']];
+    [fmt(sc.free),'frei bis zur Grenze'+(S.focusK!==null?', '+KN[S.focusK]:'')]
+    ];
+  items.splice(1,0,[fmt(st.lost),u.stock?'Plätze nicht nutzbar':'Eingriffe je Tag fallen weg',st.lost>.5]);
   $('#kpis').innerHTML=items.map(k=>`<div class="kpi${k[2]?' alert':''}"><b>${k[0]}</b><span>${k[1]}</span></div>`).join('');
 }
 const STAGE=['Regelbetrieb','nimmt auf','unter Druck','am Limit','Lücke'];
@@ -764,12 +767,12 @@ function renderNode(){
   const box=$('#nodeCard'); if(S.sel===null){ box.innerHTML=''; return; }
   const o=NODES[S.sel],j=o.i,f=S.t>0?SIM.fail[j]:null;
   let h=`<div class="node"><header><div><h3>${o.name}</h3><span>${TYPE[o.type]}, Kleeblatt ${KN[o.k]}</span></div><button class="x" aria-label="Schließen">✕</button></header>`;
-  if(f) h+=`<span class="status" style="--tc:${KIND[f].c}">${KIND[f].label}${f==='it'?'':', außer Betrieb'}</span>`;
+  if(f) h+=`<span class="status" style="--tc:${KIND[f].c}">${KIND[f].label}${f==='it'?', abgemeldet, halbe Kapazität nutzbar':', außer Betrieb'}</span>`;
   for(const R of RKEYS){ if(o.cap[R]<=0) continue; const st=SIM.res[R].steps[S.t]; const base=o.cap[R]; const rb=R==='burn'?[0,.10,.20]:R==='op'?[.05,.08,.10]:[.06,.12,.18];
     const r24=base*o.rf*rb[0],r48=base*o.rf*(rb[1]-rb[0]),r72=base*o.rf*(rb[2]-rb[1]); const tot=base+r24+r48+r72;
-    const occ=Math.min(st.occA[j],base),add=st.asg[j]; const free=Math.max(0,base-occ-add);
+    const occ=Math.min(st.occA[j],base),add=st.asg[j]; const free=Math.max(0,(f?st.capE[j]:base)-occ-add);
     const pc=v=>(v/tot*100).toFixed(2)+'%';
-    h+=`<div class="rrow"><div class="t"><b style="font-weight:500">${RES[R].label}</b><span>${fmt(occ+add)} von ${fmt(st.capE[j]||base)}${add>=.5?', davon +'+fmt(add):''}</span></div>
+    h+=`<div class="rrow"><div class="t"><b style="font-weight:500">${RES[R].label}</b><span>${fmt(occ+add)} von ${fmt(f?st.capE[j]:(st.capE[j]||base))}${f==='it'?' nutzbar':''}${add>=.5?', davon +'+fmt(add):''}</span></div>
       <div class="stack"><i style="width:${pc(occ)};background:var(--petrol)"></i><i style="width:${pc(add)};background:var(--amber)"></i><i style="width:${pc(free)};background:var(--grey);opacity:.55"></i><i style="width:${pc(r24)};background:var(--blue);opacity:.75"></i><i style="width:${pc(r48)};background:var(--blue);opacity:.5"></i><i style="width:${pc(r72)};background:var(--blue);opacity:.28"></i></div></div>`; }
   h+=`<div class="stkl"><span><i style="background:var(--petrol)"></i>belegt</span><span><i style="background:var(--amber)"></i>zusätzlich</span><span><i style="background:var(--grey);opacity:.55"></i>frei</span><span><i style="background:var(--blue);opacity:.75"></i>Aufwuchs 24, 48, 72 h</span></div>`;
   h+=`<div class="qa">`+['it','power','phys'].map(k=>`<button data-k="${k}" style="--tc:${KIND[k].c}">${KIND[k].label} setzen</button>`).join('')+`</div></div>`;
