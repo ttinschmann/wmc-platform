@@ -173,6 +173,10 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;bac
 .tick{font-family:var(--fc);font-size:10.5px;fill:var(--dim);font-variant-numeric:tabular-nums}
 .jump{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:12px;pointer-events:auto}
 .jump .chip{background:color-mix(in srgb,var(--bg) 80%,transparent)}
+.jump .zchip{margin-top:6px}
+.jump .zchip.ok{border-color:var(--blue);color:var(--blue)}
+.jump .zchip.bad{border-color:var(--red);color:var(--red)}
+.jump .chip[hidden]{display:none}
 .cleg{position:absolute;right:0;top:-2px;display:flex;gap:12px;font-size:11.5px;color:var(--mut);z-index:3}
 .cleg i{display:inline-block;width:14px;height:0;border-top:2px solid var(--blue);vertical-align:middle;margin-right:5px}
 .cleg i.g{border-top:2px dashed var(--dim)}
@@ -703,7 +707,7 @@ function buildStatic(){
   $('#dlist').innerHTML=DATA_ROWS.map(r=>`<div class="drow"><div>${r[0]}<span>${r[1]}</span></div><span class="tag ${r[2]}">${r[3]}</span></div>`).join('');
   $('#tt').addEventListener('input',e=>{ S.t=+e.target.value; stop(); render(); });
   $('#play').addEventListener('click',()=>S.playing?stop():play());
-  $('#jump').innerHTML=[[0,'Heute'],[2,'Schock, Stunde 6'],[8,'Umsteuern, Stunde 24'],[16,'Zielzustand, Stunde 48']].map(j=>`<button class="chip" data-i="${j[0]}" aria-pressed="false">${j[1]}</button>`).join('');
+  $('#jump').innerHTML=[[0,'Heute'],[2,'Stunde 6'],[8,'Stunde 24'],[16,'Stunde 48'],[24,'Stunde 72']].map(j=>`<button class="chip" data-i="${j[0]}" aria-pressed="false">${j[1]}</button>`).join('')+'<button class="chip zchip" id="zchip" hidden></button>';
   $('#jump').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return; S.t=+b.dataset.i; stop(); render(); });
   $('#keys').innerHTML=`<span><svg viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="none" stroke="var(--grey)" stroke-width="1.5"/></svg>außer Betrieb</span><span><svg viewBox="0 0 12 12"><path d="M1 9Q6 1 11 6" fill="none" stroke="var(--amber)" stroke-width="1.5"/></svg>Verlegung</span><span><svg viewBox="0 0 12 12"><path d="M6 1L11 6L6 11L1 6Z" fill="none" stroke="var(--blue)" stroke-width="1.4"/></svg>Zustrom</span>`;
   document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ S.tool=null; S.sel=null; $('#sheet').classList.remove('open'); $('#psheet').classList.remove('open'); $('#btnData').setAttribute('aria-pressed',false); $('#btnParam').setAttribute('aria-pressed',false); render(); } });
@@ -749,6 +753,7 @@ function renderLevers(){
     e.textContent=txt; e.className='eff'+(good?' good':''); });
   $('#effHead').textContent=S.events.length?'Wirkung auf '+RES[R].label:'';
 }
+function ziel(arr){ let first=null,last=-1; arr.forEach((s,i)=>{ if(s.gap>.5){ if(first===null) first=i; last=i; } }); return {first,closed:first===null?null:last<STEPS-1?last+1:null}; }
 function scope(st){ if(S.focusK===null) return {cap:st.capK.reduce((a,b)=>a+b,0),load:st.loadK.reduce((a,b)=>a+b,0),free:st.freeK.reduce((a,b)=>a+b,0),gap:st.gap}; const k=S.focusK; return {cap:st.capK[k],load:st.loadK[k],free:st.freeK[k],gap:st.gapK[k]}; }
 function renderVerdict(){
   const R=S.res,res=SIM.res[R],base=BASE.res[R],u=RES[R],v=$('#verdict'); const anyM=LEVERS.some(l=>S.M[l[0]]);
@@ -762,7 +767,7 @@ function renderVerdict(){
   } else {
     cls='bad'; state=res.closed!==null?'Lücke, schließt sich':'Lücke bleibt offen';
     h=`${u.label}: Lücke ab Stunde ${HRS(res.first)}`;
-    ps.push(`In der Spitze fehlen <b>${fmt(res.peak.v)} ${u.unit}</b>, vor allem im Kleeblatt <b>${KN[res.peak.k]}</b> (Stunde ${HRS(res.peak.i)}). `+(res.closed!==null?`Ab Stunde ${HRS(res.closed)} ist die Lücke geschlossen.`:`Bis Stunde 72 schließt sie sich nicht.`));
+    ps.push(`In der Spitze fehlen <b>${fmt(res.peak.v)} ${u.unit}</b>, vor allem im Kleeblatt <b>${KN[res.peak.k]}</b> (Stunde ${HRS(res.peak.i)}). `+(res.closed!==null?`Ab Stunde ${HRS(res.closed)} ist die Lücke geschlossen, der neue Zielzustand ist erreicht.`:`Bis Stunde 72 schließt sie sich nicht, ein Zielzustand wird nicht erreicht.`));
     if(anyM&&base.peak.v>res.peak.v+.5) ps.push(`Ohne Maßnahmen wären es ${fmt(base.peak.v)}.`);
     else if(!anyM) ps.push('Unten Maßnahmen zuschalten und sehen, was jede bringt.');
   }
@@ -829,7 +834,7 @@ function drawTimeline(){
   const maxF=Math.max(1,...cur.map(s=>s.free),...bas.map(s=>s.free)),maxG=Math.max(...cur.map(s=>s.gap),...bas.map(s=>s.gap),0);
   const tot=maxF+maxG; const zero=y0+(y1-y0)*(maxF/tot)+ (maxG>0?0:0); const sc=(y1-y0)/tot;
   const yF=v=>zero-v*sc, yG=v=>zero+v*sc;
-  const phases=[[0,2,'Schock'],[2,8,'Umsteuern'],[8,16,'Aufwuchs'],[16,24,'Neuer Zielzustand']];
+  const phases=[[0,2,'Schock'],[2,8,'Umsteuern'],[8,16,'Aufwuchs'],[16,24,'Durchhalten']];
   phases.forEach((p,ix)=>{ const on=S.t>p[0]&&S.t<=p[1]; el('rect',{x:X(p[0])+1,y:mid-1.5,width:X(p[1])-X(p[0])-2,height:3,rx:1.5,fill:on?'var(--orange)':'var(--line2)'},tsv);
     const t=el('text',{x:(X(p[0])+X(p[1]))/2,y:mid+17,class:'ph'+(on?' on':''),'text-anchor':'middle'},tsv); t.textContent=p[2]; });
   [0,2,8,16,24].forEach(i=>{ const t=el('text',{x:X(i),y:mid+33,class:'tick','text-anchor':i===0?'start':i===24?'end':'middle'},tsv); t.textContent=i?'+'+HRS(i)+' h':'heute'; });
@@ -841,6 +846,9 @@ function drawTimeline(){
     if(maxG>0) el('path',{d:line(bas,s=>yG(s.gap)),fill:'none',stroke:'var(--red)','stroke-width':1,'stroke-dasharray':'3 3',opacity:.8},tsv); }
   el('path',{d:line(cur,s=>yF(s.free))+`L${W},${zero}L0,${zero}Z`,fill:'var(--blue)',opacity:.12},tsv);
   el('path',{d:line(cur,s=>yF(s.free)),fill:'none',stroke:'var(--blue)','stroke-width':1.8,'stroke-linejoin':'round'},tsv);
+  const zz=ziel(cur);
+  if(S.events.length&&zz.first!==null){ if(zz.closed!==null){ const zx=X(zz.closed); el('line',{x1:zx,x2:zx,y1:y0+2,y2:mid,stroke:'var(--blue)','stroke-width':1,'stroke-dasharray':'2 2'},tsv); const t=el('text',{x:zx+(zz.closed>18?-5:5),y:y0+10,class:'tick','text-anchor':zz.closed>18?'end':'start'},tsv); t.style.fill='var(--blue)'; t.textContent='Zielzustand ab +'+HRS(zz.closed)+' h'; }
+    else { const fx=X(zz.first),late=zz.first>14; const t=el('text',{x:fx+(late?-5:5),y:y0+10,class:'tick','text-anchor':late?'end':'start'},tsv); t.style.fill='var(--red)'; t.textContent='Lücke ab +'+HRS(zz.first)+' h, kein Zielzustand bis +72 h'; el('line',{x1:fx,x2:fx,y1:y0+2,y2:mid,stroke:'var(--red)','stroke-width':1,'stroke-dasharray':'2 2'},tsv); } }
   const x=X(S.t); el('line',{x1:x,x2:x,y1:y0-6,y2:mid,stroke:'var(--orange)','stroke-width':1},tsv);
   const s=cur[S.t]; const lab=el('text',{x:Math.min(W-4,Math.max(4,x+(S.t>19?-6:6))),y:y0-9,class:'tick','text-anchor':S.t>19?'end':'start'},tsv); lab.style.fill='var(--txt)';
   lab.textContent=s.gap>.5?fmt(s.gap)+' ohne Platz':fmt(s.free)+' frei';
@@ -855,13 +863,15 @@ function stop(){ S.playing=false; clearInterval(timer); $('#playIc').setAttribut
 function update(structural){ recompute(); if(structural) renderEvents(); render(); }
 function render(){
   if(!S.events.length) S.t=Math.min(S.t,STEPS-1);
+  const z=ziel(SIM.res[S.res].steps.map(scope));
   document.querySelectorAll('#resSeg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===S.res));
   document.querySelectorAll('[data-dot]').forEach(d=>{ const r=SIM.res[d.dataset.dot]; d.style.background=!S.events.length?'transparent':r.first!==null?'var(--red)':r.maxU.v>S.M.limit-.02?'var(--orange)':'var(--blue)'; });
   document.querySelectorAll('.scn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===S.scn));
   document.querySelectorAll('#jump .chip').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.i===S.t));
+  const zc=$('#zchip'); if(S.events.length&&z.first!==null){ zc.hidden=false; if(z.closed!==null){ zc.dataset.i=z.closed; zc.textContent='Zielzustand ab Stunde '+HRS(z.closed); zc.className='chip zchip ok'; zc.disabled=false; } else { zc.dataset.i=24; zc.textContent='Kein Zielzustand bis Stunde 72'; zc.className='chip zchip bad'; } } else zc.hidden=true;
   $('#tt').value=S.t;
   $('#clockT').textContent=S.t?'Stunde '+HRS(S.t):'Heute';
-  $('#clockS').textContent=(S.t?['','Schock','Umsteuern','Aufwuchs','Neuer Zielzustand'][S.t<=2?1:S.t<=8?2:S.t<=16?3:4]:'Regelbetrieb')+', '+RES[S.res].label;
+  $('#clockS').textContent=(S.t?['','Schock','Umsteuern','Aufwuchs','Durchhalten'][S.t<=2?1:S.t<=8?2:S.t<=16?3:4]:'Regelbetrieb')+', '+RES[S.res].label+(S.events.length&&S.t?(z.first===null?'':z.closed===null?', kein Zielzustand':S.t>=z.closed?', Zielzustand erreicht':''):'');
   $('#rampBar').style.background='linear-gradient(90deg,'+[.7,.8,.9,.955,1,1.1,1.28].map(p=>rgb(colAt(p))).join(',')+')';
   drawDots(); drawNodes(); drawTimeline(); renderEvents(); renderVerdict(); renderNode(); renderKpis(); renderKlee(); renderRcv(); renderLevers(); renderTools();
 }
