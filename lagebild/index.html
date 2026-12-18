@@ -703,7 +703,8 @@ function renderLevers(){
     if(!S.events.length){ txt=e.dataset.d; }
     else if(wo.peak.v>.5||w.peak.v>.5){ const aW=w.steps.reduce((q,x)=>q+x.gap,0),aO=wo.steps.reduce((q,x)=>q+x.gap,0);
       if(wo.first!==null&&w.first===null){ txt='schließt die Lücke'; good=true; }
-      else if(aO>0&&aW<aO*.98){ txt='−'+fmt((1-aW/aO)*100)+' % Lücke'; good=true; }
+      else if(aO>0&&aW<aO*.005){ txt='schließt die Lücke'; good=true; }
+      else if(aO>0&&aW<aO*.98){ txt='−'+fmt(Math.min(99,(1-aW/aO)*100))+' % Lücke'; good=true; }
       else txt='ohne Wirkung'; }
     else { const df=w.minFree-wo.minFree; if(df>=1){ txt='+'+fmt(df)+' Luft'; good=true; } else txt='ohne Wirkung'; }
     e.textContent=txt; e.className='eff'+(good?' good':''); });
